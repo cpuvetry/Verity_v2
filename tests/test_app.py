@@ -7,7 +7,7 @@ from verity.storage.paths import log_dir
 
 
 def env_for(tmp_path):
-    return {**os.environ, "LOCALAPPDATA": str(tmp_path), "TMPDIR": str(tmp_path),
+    return {**os.environ, "LOCALAPPDATA": str(tmp_path), "APPDATA": str(tmp_path), "TMPDIR": str(tmp_path),
             "TEMP": str(tmp_path), "TMP": str(tmp_path), "QT_QPA_PLATFORM": "offscreen"}
 
 

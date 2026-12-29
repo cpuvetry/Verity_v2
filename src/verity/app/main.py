@@ -3,12 +3,13 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QLockFile, Qt, QTimer
+from PySide6.QtCore import QDir, QLockFile, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from verity.storage.paths import log_dir
+from verity.storage.paths import log_dir, settings_file
+from verity.ui.orb import Orb
 
 ICON = Path(__file__).resolve().parent.parent / "icon.ico"
 log = logging.getLogger("verity")
@@ -80,10 +81,11 @@ def main(argv: list[str]) -> int:
         return 1
     app.setWindowIcon(icon)
 
-    window = QLabel("Verity v3")
-    window.setWindowTitle("Verity v3")
-    window.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    window.resize(360, 200)
+    try:
+        window = Orb(settings_file())
+    except FileNotFoundError:
+        log.exception("Sprites are missing")
+        return 1
 
     if not smoke:
         server = listen_for_second_launch(name, window)  # noqa: F841 (kept alive by the window)
@@ -91,16 +93,13 @@ def main(argv: list[str]) -> int:
     tray = QSystemTrayIcon(icon, app)
     menu = QMenu()
     menu.addAction("Показати", lambda: show_window(window))
+    menu.addAction("Сховати", window.hide)
     menu.addAction("Вийти", app.quit)
     tray.setContextMenu(menu)
     tray.activated.connect(
         lambda reason: show_window(window) if reason == QSystemTrayIcon.ActivationReason.Trigger else None
     )
-    # Without a tray the hidden window would be unreachable, so closing it must quit.
-    if QSystemTrayIcon.isSystemTrayAvailable():
-        tray.show()
-    else:
-        app.setQuitOnLastWindowClosed(True)
+    tray.show()
 
     window.show()
     log.info("Verity started")
