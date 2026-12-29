@@ -1,0 +1,5 @@
+PySide6
+groq
+psutil
+yt-dlp
+ddgs
