@@ -36,13 +36,15 @@ def test_broken_settings_are_ignored(tmp_path):
         assert settings.load(path) == {}
 
 
-def test_drag_saves_position_and_click_talks(tmp_path):
+def test_drag_saves_position_and_click_opens_chat(tmp_path):
     path = tmp_path / "settings.json"
     orb = Orb(path)
     orb.show()
     center = QPoint(80, 80)
+    clicks = []
+    orb.clicked.connect(lambda: clicks.append(1))
     QTest.mouseClick(orb, Qt.MouseButton.LeftButton, pos=center)
-    assert orb._talk_ticks and not path.exists()
+    assert clicks and not path.exists()
     start = orb.pos()
     QTest.mousePress(orb, Qt.MouseButton.LeftButton, pos=center)
     QTest.mouseMove(orb, center + QPoint(-60, -40))

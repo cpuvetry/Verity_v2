@@ -1,6 +1,11 @@
 # Verity v3
 
-Нова версія Verity. Поки що: персонаж на робочому столі, трей, логи, збірка для Windows.
+Нова версія Verity. Поки що: персонаж на робочому столі та чат з одним AI-провайдером.
+
+## AI
+
+Тимчасово через змінні середовища: `VERITY_API_KEY` (для Groq підійде й `GROQ_API_KEY`), за потреби `VERITY_API_BASE` і `VERITY_MODEL`.
+Типово: Groq, `openai/gpt-oss-20b`. Для Ollama: `VERITY_API_BASE=http://localhost:11434/v1`, `VERITY_MODEL=<назва моделі>`, ключ не потрібен.
 
 ## Запуск із коду
 

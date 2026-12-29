@@ -8,7 +8,9 @@ from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from verity.app.conversation import Conversation
 from verity.storage.paths import log_dir, settings_file
+from verity.ui.chat import ChatWindow
 from verity.ui.orb import Orb
 
 ICON = Path(__file__).resolve().parent.parent / "icon.ico"
@@ -87,11 +89,15 @@ def main(argv: list[str]) -> int:
         log.exception("Sprites are missing")
         return 1
 
+    chat = ChatWindow()
+    conversation = Conversation(chat, window)
+
     if not smoke:
         server = listen_for_second_launch(name, window)  # noqa: F841 (kept alive by the window)
 
     tray = QSystemTrayIcon(icon, app)
     menu = QMenu()
+    menu.addAction("Чат", conversation.toggle_chat)
     menu.addAction("Показати", lambda: show_window(window))
     menu.addAction("Сховати", window.hide)
     menu.addAction("Вийти", app.quit)

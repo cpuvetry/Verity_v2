@@ -3,7 +3,7 @@ import math
 import random
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
@@ -35,6 +35,9 @@ def start_position(saved: dict, screens: list[QRect]) -> QPoint:
 
 
 class Orb(QWidget):
+    clicked = Signal()
+    frame_changed = Signal(QPixmap)
+
     def __init__(self, settings_path: Path):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
                          | Qt.WindowType.WindowStaysOnTopHint)
@@ -55,7 +58,7 @@ class Orb(QWidget):
         self.emotion = "happy"
         self.mouth_open = False
         self.blinking = False
-        self._talk_ticks = 0
+        self._shown = ""
         self._phase = 0.0
         self._gaze = QPointF()
         self._press: QPoint | None = None
@@ -75,9 +78,16 @@ class Orb(QWidget):
         self.ticker.stop()
         self.blink_timer.stop()
 
-    def talk(self, ticks: int = 60):
-        """Move the mouth for a while. The chat will drive this later."""
-        self._talk_ticks = ticks
+    def set_mouth(self, opened: bool):
+        self.mouth_open = opened
+        self.refresh()
+
+    def refresh(self):
+        name = self.current_frame()
+        if name != self._shown:
+            self._shown = name
+            self.frame_changed.emit(self.sprites[name])
+            self.update()
 
     def current_frame(self) -> str:
         if self._dragging:
@@ -86,27 +96,25 @@ class Orb(QWidget):
 
     def set_emotion(self, name: str):
         self.emotion = name
-        self.update()
+        self.refresh()
 
     def _blink(self):
         self.blinking = True
+        self.refresh()
         QTimer.singleShot(110, self._open_eyes)
         self.blink_timer.start(random.randint(3000, 7500))
 
     def _open_eyes(self):
         self.blinking = False
+        self.refresh()
 
     def _tick(self):
         self._phase += 0.045
-        if self._talk_ticks:
-            self._talk_ticks -= 1
-            self.mouth_open = self._talk_ticks % 6 >= 3
-        else:
-            self.mouth_open = False
         delta = QPointF(QCursor.pos() - self.geometry().center())
         distance = math.hypot(delta.x(), delta.y())
         target = delta * (GAZE_PX / max(distance, 350.0))
         self._gaze += (target - self._gaze) * 0.12
+        self.refresh()
         self.update()
 
     def _sprite(self, name: str) -> QPixmap:
@@ -142,6 +150,7 @@ class Orb(QWidget):
         if not self._dragging and (target - self.pos()).manhattanLength() < QApplication.startDragDistance():
             return
         self._dragging = True
+        self.refresh()
         self.move(target)
 
     def mouseReleaseEvent(self, event):
@@ -150,13 +159,15 @@ class Orb(QWidget):
         self._press = None
         if self._dragging:
             self._dragging = False
+            self.refresh()
             self.saved.update(x=self.x(), y=self.y())
             settings.save(self.settings_path, self.saved)
         else:
-            self.talk()
+            self.clicked.emit()
 
     def build_menu(self) -> QMenu:
         menu = QMenu(self)
+        menu.addAction("Чат", self.clicked.emit)
         emotions = menu.addMenu("Обличчя")
         for name, label in LABELS.items():
             emotions.addAction(label, lambda n=name: self.set_emotion(n))
