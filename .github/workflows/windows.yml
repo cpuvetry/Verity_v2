@@ -2,7 +2,7 @@ name: windows
 
 on:
   push:
-    branches: [v3]
+    branches: [v3, initiative-review]
   pull_request:
 
 permissions:
@@ -17,13 +17,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -e .[dev]
+      - run: pip install -e ".[dev]"
       - run: pytest
       - run: pyinstaller --noconfirm packaging/verity.spec
       - name: Smoke test the built exe
         shell: pwsh
         run: |
-          # A windowed exe does not block the shell, so wait for it and read its exit code explicitly.
           $p = Start-Process dist/Verity/Verity.exe -ArgumentList "--smoke" -PassThru
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Verity.exe hung" }
           exit $p.ExitCode
