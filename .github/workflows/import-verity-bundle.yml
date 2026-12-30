@@ -1,0 +1,48 @@
+name: Import Verity v3 bundle
+
+on:
+  push:
+    branches:
+      - initiative-review
+    paths:
+      - .github/workflows/import-verity-bundle.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: verity-bundle-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out initiative-review
+        uses: actions/checkout@v4
+        with:
+          ref: initiative-review
+          fetch-depth: 0
+
+      - name: Verify and import bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="verity-initiative.bundle"
+          BASE="1c45cc70af2f79c30978fc2a97ab7e46d8c7f5bc"
+
+          test -f "$BUNDLE"
+          git cat-file -e "${BASE}^{commit}"
+          git bundle verify "$BUNDLE"
+          git fetch "$BUNDLE" refs/heads/v3:refs/heads/v3-import
+          git cat-file -e "refs/heads/v3-import^{commit}"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git merge-base --is-ancestor "$BASE" refs/heads/v3-import
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-ff --no-edit refs/heads/v3-import
+
+          git rm "$BUNDLE"
+          git commit -m "chore: remove imported Verity v3 bundle"
+          git push origin HEAD:initiative-review
