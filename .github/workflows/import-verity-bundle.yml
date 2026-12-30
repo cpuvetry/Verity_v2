@@ -36,8 +36,11 @@ jobs:
           git bundle verify "$BUNDLE"
           git fetch "$BUNDLE" refs/heads/v3:refs/heads/v3-import
           git cat-file -e "refs/heads/v3-import^{commit}"
-          git merge-base --is-ancestor "$BASE" HEAD
+
+          # The bundle must contain the expected base; target and bundle
+          # must share history, but the base need not be on target's branch.
           git merge-base --is-ancestor "$BASE" refs/heads/v3-import
+          git merge-base HEAD refs/heads/v3-import >/dev/null
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
