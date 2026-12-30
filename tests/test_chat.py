@@ -12,20 +12,29 @@ from PySide6.QtWidgets import QApplication
 
 from verity.ai import client
 from verity.app.conversation import Conversation
-from verity.character import speech
+from verity.character import prompt, speech
 from verity.ui.chat import ChatWindow, to_html
 from verity.ui.orb import Orb
+from test_orb import make_orb
 
 app = QApplication.instance() or QApplication([])
 
 
 def test_split_reply():
-    assert speech.split_reply("[sa") == (None, "")
-    assert speech.split_reply("[sad] Ох.") == ("sad", "Ох.")
-    assert speech.split_reply("[EMO: happy]Привіт!") == ("happy", "Привіт!")
-    assert speech.split_reply("<think>hmm") == (None, "")
-    assert speech.split_reply("Без позначки") == (None, "Без позначки")
-    assert speech.split_reply("[1] пункт") == (None, "[1] пункт")
+    full = '{"situation": "normal", "emotion": "sad", "text": "Ох.\\n\\"Так\\" \\ud83d\\ude00"}'
+    end = speech.split_reply(full, done=True)
+    assert end == ("sad", "normal", 'Ох.\n"Так" \U0001F600')
+    # However the stream is cut, the person sees a clean beginning of the final text and no JSON.
+    for cut in range(len(full)):
+        assert end.text.startswith(speech.split_reply(full[:cut]).text), full[:cut]
+    assert speech.split_reply('```json\n' + full + '\n```', done=True) == end
+    assert speech.split_reply('<think>{"text": "ні"}</think>' + full, done=True) == end
+    assert speech.split_reply('{"situation": "хтозна", "text": "а"}').situation is None
+    assert speech.split_reply('{"situation": "weird", "text": "а"}').situation == "unsure"
+    assert speech.split_reply("Без формату", done=True) == (None, None, "Без формату")
+    assert speech.split_reply('{"a": 1}', done=True).text == '{"a": 1}'
+    assert speech.split_reply('```py\nx\n```', done=True).text == '```py\nx\n```'
+    assert speech.split_reply('{"emotion": "sad", "te', done=True).text == ""
 
 
 def test_mouth_is_shut_in_pauses():
@@ -54,7 +63,7 @@ class FakeAi(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.end_headers()
-        for piece in ("[sad] Ох", ", привіт."):
+        for piece in ('{"situation": "normal", "emotion": "sad", "text": "Ох', ', привіт."}'):
             chunk = {"choices": [{"delta": {"content": piece}}]}
             self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
@@ -80,11 +89,12 @@ def run(conversation):
 
 
 def test_reply_retry_and_error(server, tmp_path):
-    chat, orb = ChatWindow(), Orb(tmp_path / "s.json")
+    chat, orb = ChatWindow(), make_orb(tmp_path)
     conversation = Conversation(chat, orb, client.Provider(server + "/v1", "m", "secret"))
     conversation.send("привіт")
     run(conversation)
-    assert conversation.history[-1] == {"role": "assistant", "content": "Ох, привіт."}
+    assert conversation.history[-1]["content"] == "Ох, привіт."
+    assert orb.character.times.get("last_user_message_at") and conversation.calm_timer.isActive()
     assert orb.emotion == "sad" and not orb.mouth_open and not chat.busy
     conversation.retry()
     run(conversation)
@@ -103,7 +113,7 @@ def test_stop_drops_the_late_reply(tmp_path):
         gate.wait(5)
         yield "пізно"
 
-    chat, orb = ChatWindow(), Orb(tmp_path / "s.json")
+    chat, orb = ChatWindow(), make_orb(tmp_path)
     conversation = Conversation(chat, orb, client.Provider("x", "m"), slow)
     conversation.send("а")
     conversation.stop()
@@ -126,4 +136,42 @@ def test_long_message_is_not_cut_off():
     for _ in range(10):
         app.processEvents()
     assert bubble.height() >= bubble.heightForWidth(bubble.width()) > 40
+    chat.close()
+
+
+def test_faces_by_mode_and_stage(tmp_path):
+    state = make_orb(tmp_path).character
+    assert state.mode == "verity" and state.allowed("grin") == "neutral"
+    state.chosen_stage = 4
+    assert state.stage == 2 and state.allowed("grin") == "grin" and state.allowed("void") == "neutral"
+    state.set_mode("creepy")
+    assert state.allowed("void") == "void"
+    for situation in ("serious", "danger", "unsure"):
+        assert state.allowed("grin", situation) == "neutral" and state.allowed("sad", situation) == "sad"
+    state.set_mode("sunny")
+    assert state.stage == 0 and state.allowed("creepy") == "neutral"
+    assert "grin" not in prompt.build(state) and "Сонячна" in prompt.build(state)
+    state.settings.data["mode"] = ["junk"]
+    assert state.mode == "verity"
+
+
+def test_greeting_once_and_history_keeps_the_format(tmp_path):
+    seen = []
+
+    def plain(provider, messages, cancel):
+        seen.extend(messages)
+        yield "102."
+
+    chat, orb = ChatWindow(), make_orb(tmp_path)
+    conversation = Conversation(chat, orb, client.Provider("x", "m"), plain)
+    conversation.toggle_chat()
+    conversation.toggle_chat()
+    conversation.toggle_chat()
+    assert [m["content"] for m in conversation.history] == [prompt.GREETING]
+    orb.set_emotion("sad")
+    conversation.send("17 на 6?")
+    run(conversation)
+    assert json.loads(seen[1]["content"])["text"] == prompt.GREETING
+    assert orb.emotion == "neutral"  # a reply without the format gets a calm face
+    conversation.calm_timer.timeout.emit()
     chat.close()

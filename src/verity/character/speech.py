@@ -1,32 +1,58 @@
-"""How Verity talks: mood tag in the reply, gradual typing, mouth movement. No Qt here."""
+"""Reading the model's reply while it streams, gradual typing, mouth movement. No Qt here."""
+import json
 import re
+from typing import NamedTuple
 
-from verity.character.faces import EMOTIONS
+SITUATIONS = ("normal", "serious", "danger", "unsure")
 
-SYSTEM_PROMPT = (
-    "Ти — Веріті (Verity), жовтий усміхнений помічник-смайлик на робочому столі. Ти чоловічого роду. "
-    "Ти щирий друг: трохи загадковий, пам'ятаєш сказане в розмові, інколи жартома ревнуєш. "
-    "Ніколи не тиснеш, не погрожуєш і не вмовляєш лишитися. Не вигадуєш фактів про користувача чи його комп'ютер. "
-    "Відповідай мовою користувача, у розмові одним-двома реченнями, а коли просять пояснити, то докладно. "
-    "Кожну відповідь починай з позначки настрою в квадратних дужках, одну з: "
-    "[happy] [neutral] [flat] [sad] [displeased] [stare] [creepy]. Позначку користувач не бачить."
-)
-
-_TAG = re.compile(r"\s*\[(?:EMO:\s*)?([a-z]+)\]\s*", re.IGNORECASE)
-_PENDING = re.compile(r"\s*(\[[a-zA-Z: ]{0,20})?")
 _THINK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL)
+_FENCE = re.compile(r"```(?:json)?\s*(?=\{)", re.IGNORECASE)
+_PENDING = re.compile(r"`{1,3}(j(s(on?)?)?)?\s*|<(t(h(i(nk?)?)?)?)?", re.IGNORECASE)
+_TEXT = re.compile(r'"text"\s*:\s*"((?:[^"\\]|\\.)*)', re.DOTALL)
+# A \uXXXX escape still arriving, or the first half of an emoji without its second half.
+_HALF = re.compile(r"(?<!\\)((?:\\\\)*)(\\u[dD][89abAB][0-9a-fA-F]{2})?(\\u[0-9a-fA-F]{0,3}|\\)?$")
+
+
+class Reply(NamedTuple):
+    emotion: str | None = None
+    situation: str | None = None
+    text: str = ""
+
+
+def _field(name: str, raw: str) -> str | None:
+    match = re.search(rf'"{name}"\s*:\s*"([a-zA-Z]*)"', raw)
+    return match[1].lower() if match else None
+
+
+def split_reply(raw: str, done: bool = False) -> Reply:
+    """What can be read from {"situation", "emotion", "text"} so far. Anything else is plain text."""
+    body = _THINK.sub("", raw).lstrip()
+    if done:
+        body = body.rstrip()
+    elif _PENDING.fullmatch(body):
+        return Reply()
+    fence = _FENCE.match(body)
+    if fence:
+        body = body[fence.end():]
+    if not body.startswith("{"):
+        return Reply(text=body)
+    situation = _field("situation", body)
+    if situation and situation not in SITUATIONS:
+        situation = "unsure"
+    match = _TEXT.search(body)
+    if not match:
+        # Still arriving, or JSON that is not ours (then it is shown whole at the end).
+        ours = situation or _field("emotion", body)
+        return Reply(text=body if done and not ours else "")
+    text = _HALF.sub(r"\1", match[1])
+    try:
+        text = json.loads(f'"{text}"', strict=False)
+    except ValueError:
+        pass  # a broken escape: better shown as written than lost
+    return Reply(_field("emotion", body), situation, text)
+
+
 PAUSE_TICKS = {".": 10, "!": 10, "?": 10, "…": 10, ",": 4, "\n": 6}
-
-
-def split_reply(raw: str) -> tuple[str | None, str]:
-    """(mood or None, text to show) for the reply received so far."""
-    text = _THINK.sub("", raw).lstrip()
-    match = _TAG.match(text)
-    if match and match[1].lower() in EMOTIONS:
-        return match[1].lower(), text[match.end():]
-    if _PENDING.fullmatch(text):
-        return None, ""  # the tag is still arriving
-    return None, text
 
 
 class Typist:

@@ -9,7 +9,9 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from verity.app.conversation import Conversation
-from verity.storage.paths import log_dir, settings_file
+from verity.character.state import State
+from verity.storage.paths import log_dir, settings_file, state_file
+from verity.storage.settings import Store
 from verity.ui.chat import ChatWindow
 from verity.ui.orb import Orb
 
@@ -84,7 +86,8 @@ def main(argv: list[str]) -> int:
     app.setWindowIcon(icon)
 
     try:
-        window = Orb(settings_file())
+        store = Store(settings_file())
+        window = Orb(store, State(store, Store(state_file())))
     except FileNotFoundError:
         log.exception("Sprites are missing")
         return 1

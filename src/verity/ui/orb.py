@@ -8,7 +8,8 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from verity.character import faces
-from verity.storage import settings
+from verity.character.state import MODE_LABELS, State
+from verity.storage.settings import Store
 
 SPRITES = Path(__file__).resolve().parent.parent / "resources" / "emoji"
 BALL = 120
@@ -19,7 +20,7 @@ GAZE_PX = 2
 LABELS = {
     "happy": "Щаслива", "neutral": "Спокійна", "flat": "Байдужа", "grin": "Усмішка-оскал",
     "creepy": "Моторошна", "creepier": "Жахлива", "sad": "Сумна", "displeased": "Невдоволена",
-    "stare": "Витріщається", "hurt": "Боляче", "sleepy": "Спить", "void": "Порожнеча",
+    "stare": "Витріщається", "surprised": "Здивована", "anxious": "Тривожна", "hurt": "Боляче", "sleepy": "Спить", "void": "Порожнеча",
 }
 
 
@@ -38,7 +39,7 @@ class Orb(QWidget):
     clicked = Signal()
     frame_changed = Signal(QPixmap)
 
-    def __init__(self, settings_path: Path):
+    def __init__(self, store: Store, character: State):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
                          | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -50,10 +51,9 @@ class Orb(QWidget):
             raise FileNotFoundError(f"Sprites missing in {SPRITES}: {missing}")
         self._scaled: dict[tuple[str, float], QPixmap] = {}
 
-        self.settings_path = settings_path
-        self.saved = settings.load(settings_path)
+        self.store, self.character = store, character
         screens = sorted(QGuiApplication.screens(), key=lambda s: s != QGuiApplication.primaryScreen())
-        self.move(start_position(self.saved, [s.availableGeometry() for s in screens]))
+        self.move(start_position(store.data, [s.availableGeometry() for s in screens]))
 
         self.emotion = "happy"
         self.mouth_open = False
@@ -160,20 +160,34 @@ class Orb(QWidget):
         if self._dragging:
             self._dragging = False
             self.refresh()
-            self.saved.update(x=self.x(), y=self.y())
-            settings.save(self.settings_path, self.saved)
+            self.store.set(x=self.x(), y=self.y())
         else:
             self.clicked.emit()
 
     def build_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.addAction("Чат", self.clicked.emit)
+        modes = menu.addMenu("Режим")
+        for mode, label in MODE_LABELS.items():
+            action = modes.addAction(label, lambda m=mode: self.set_mode(m))
+            action.setCheckable(True)
+            action.setChecked(mode == self.character.mode)
+        # shortcut: stage is picked by hand and not saved, until memory and counting arrive (stage C).
+        stages = menu.addMenu("Стадія (тимчасово)")
+        for stage in range(5):
+            action = stages.addAction(str(stage), lambda s=stage: setattr(self.character, "chosen_stage", s))
+            action.setCheckable(True)
+            action.setChecked(stage == self.character.chosen_stage)
         emotions = menu.addMenu("Обличчя")
         for name, label in LABELS.items():
             emotions.addAction(label, lambda n=name: self.set_emotion(n))
         menu.addAction("Сховати", self.hide)
         menu.addAction("Вийти", QApplication.quit)
         return menu
+
+    def set_mode(self, mode: str):
+        self.character.set_mode(mode)
+        self.set_emotion(self.character.face_after_switch(self.emotion))
 
     def contextMenuEvent(self, event):
         menu = self.build_menu()

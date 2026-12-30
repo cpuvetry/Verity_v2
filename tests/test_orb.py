@@ -7,10 +7,16 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from verity.character import faces
+from verity.character.state import State
 from verity.storage import settings
 from verity.ui.orb import LABELS, Orb, start_position
 
 app = QApplication.instance() or QApplication([])
+
+
+def make_orb(folder):
+    store = settings.Store(folder / "settings.json")
+    return Orb(store, State(store, settings.Store(folder / "state.json")))
 
 
 def test_frames():
@@ -34,11 +40,12 @@ def test_broken_settings_are_ignored(tmp_path):
     for junk in ("{", "[1]", ""):
         path.write_text(junk)
         assert settings.load(path) == {}
+        assert path.with_suffix(".corrupt").read_text() == junk
 
 
 def test_drag_saves_position_and_click_opens_chat(tmp_path):
     path = tmp_path / "settings.json"
-    orb = Orb(path)
+    orb = make_orb(tmp_path)
     orb.show()
     center = QPoint(80, 80)
     clicks = []
@@ -52,5 +59,17 @@ def test_drag_saves_position_and_click_opens_chat(tmp_path):
     QTest.mouseRelease(orb, Qt.MouseButton.LeftButton, pos=center)
     assert orb.pos() != start
     assert settings.load(path)["x"] == orb.x()
-    assert Orb(path).pos() == orb.pos()
+    assert make_orb(tmp_path).pos() == orb.pos()
+    orb.close()
+
+
+def test_drag_does_not_erase_the_mode(tmp_path):
+    orb = make_orb(tmp_path)
+    orb.show()
+    orb.set_mode("creepy")
+    QTest.mousePress(orb, Qt.MouseButton.LeftButton, pos=QPoint(80, 80))
+    QTest.mouseMove(orb, QPoint(20, 40))
+    QTest.mouseRelease(orb, Qt.MouseButton.LeftButton, pos=QPoint(80, 80))
+    saved = make_orb(tmp_path)
+    assert saved.character.mode == "creepy" and saved.store.get("x") == orb.x()
     orb.close()

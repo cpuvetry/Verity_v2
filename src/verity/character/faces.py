@@ -11,6 +11,9 @@ EMOTIONS = {
     "sad": ("VeritySad1", "VeritySad2"),
     "displeased": ("VerityDispleased", "VerityDispleasedOpen"),
     "stare": ("VerityDispleasedEyes", "VerityDispleasedEyesOpen"),
+    # Borrow the stare sprites until they get their own drawings.
+    "surprised": ("VerityDispleasedEyes", "VerityDispleasedEyesOpen"),
+    "anxious": ("VerityDispleasedEyes", "VerityDispleasedEyesOpen"),
     "hurt": ("VerityHurt", None),
     "sleepy": ("VerityInactive1", "VerityInactive2"),
     "void": ("Verity____", None),
