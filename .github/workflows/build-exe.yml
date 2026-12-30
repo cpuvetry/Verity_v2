@@ -1,0 +1,40 @@
+name: Build Verity EXE
+
+on:
+  push:
+    branches: [initiative-review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: initiative-review
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run tests
+        run: python -m pytest
+      - name: Build Windows application
+        run: pyinstaller --noconfirm packaging/verity.spec
+      - name: Smoke test executable
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Verity/Verity.exe -ArgumentList "--smoke" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "Verity.exe hung" }
+          exit $p.ExitCode
+      - name: Upload portable application
+        uses: actions/upload-artifact@v7
+        with:
+          name: Verity-windows
+          path: dist/Verity/
+          if-no-files-found: error
+          retention-days: 14
