@@ -38,6 +38,8 @@ def start_position(saved: dict, screens: list[QRect]) -> QPoint:
 class Orb(QWidget):
     clicked = Signal()
     frame_changed = Signal(QPixmap)
+    initiative_toggled = Signal(bool)
+    speak_now = Signal()
 
     def __init__(self, store: Store, character: State):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
@@ -178,6 +180,12 @@ class Orb(QWidget):
             action = stages.addAction(str(stage), lambda s=stage: setattr(self.character, "chosen_stage", s))
             action.setCheckable(True)
             action.setChecked(stage == self.character.chosen_stage)
+        speaks = menu.addAction("Пише першим")
+        speaks.setCheckable(True)
+        speaks.setChecked(self.store.get("initiative") is True)
+        speaks.toggled.connect(self.set_initiative)
+        # shortcut: a test button, so nobody waits hours to check it; goes away with the settings window.
+        menu.addAction("Напиши зараз (тест)", self.speak_now.emit)
         emotions = menu.addMenu("Обличчя")
         for name, label in LABELS.items():
             emotions.addAction(label, lambda n=name: self.set_emotion(n))
@@ -188,6 +196,10 @@ class Orb(QWidget):
     def set_mode(self, mode: str):
         self.character.set_mode(mode)
         self.set_emotion(self.character.face_after_switch(self.emotion))
+
+    def set_initiative(self, on: bool):
+        self.store.set(initiative=on)
+        self.initiative_toggled.emit(on)
 
     def contextMenuEvent(self, event):
         menu = self.build_menu()
